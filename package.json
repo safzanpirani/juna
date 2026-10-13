@@ -26,7 +26,8 @@
   "scripts": {
     "typecheck": "bunx tsc --noEmit -p tsconfig.json",
     "test": "bun test test/",
-    "check": "bun run typecheck && bun test test/"
+    "check": "bun run typecheck && bun test test/",
+    "bench:prompt-mutations": "bun bench/prompt-mutations.ts"
   },
   "type": "module"
 }

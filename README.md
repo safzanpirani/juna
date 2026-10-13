@@ -466,6 +466,18 @@ The skill picker replaces the catalogue with `skill_search` and `skill_load`. ju
 
 Trimming pins the first prompt for the session. Changes to prompt inputs such as the working directory or an edited `AGENTS.md` take effect in the next session. The system prompt is the head of the cached prefix, so a prompt that changed per turn would invalidate the whole cache every turn. For that reason Jev never decides what to cut from the prompt. Jev only judges tool output, which is appended once and never re-sent differently.
 
+#### Offline prompt-mutation spike (opt-in)
+
+`bun run bench:prompt-mutations` compares session-pinned trimming with a separate
+guarded compiler against third-party prompt mutations and tool-schema changes.
+The compiler removes only exact reviewed block digests, keeps unknown content,
+checks explicit required-instruction witnesses, and invalidates prefix reuse
+when the final prompt or serialized tools change. It is not registered with Pi
+and does not change normal juna behavior. The report measures byte savings and
+consecutive byte-identical prefix opportunities, **not provider cache hits or
+model task quality**. No API key, dependency installation, or network is needed.
+See [the spike design note](docs/spikes/2026-10-13-prompt-mutation-guard.md).
+
 ### Batching instructions
 
 juna's `AGENTS.md` (441 tokens) tells the model that the unit of cost is the turn. It asks for independent calls in one response, one verification per batch, and narrow output requests. In a controlled test with gpt-6-astra, two added batching rules cut requests by 27% and total tokens by 19% across eight runs.
