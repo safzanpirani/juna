@@ -11,8 +11,10 @@
  */
 
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
+
+import type { Chunk } from "./chunk.ts";
 
 export interface SpillOptions {
 	/** Spill above this many characters. */
@@ -44,13 +46,41 @@ export function truncateMiddle(text: string, options: SpillOptions, notice = "%%
 		if (tailBreak >= 0) tail = tail.slice(tailBreak + 1);
 	}
 	return {
-		text: `${head}\n${notice}\n${tail}`,
+		text: `${head}${head.endsWith("\n") ? "" : "\n"}${notice}\n${tail}`,
 		droppedChars: text.length - head.length - tail.length,
 	};
 }
 
+const DIR_PREFIX = "juna-";
+
 export function spillDir(sessionId: string): string {
-	return join(tmpdir(), `juna-${sessionId}`);
+	return join(tmpdir(), `${DIR_PREFIX}${sessionId}`);
+}
+
+/** Where one tool result's full output goes. */
+export function outputPath(sessionId: string, sequence: number, toolName: string): string {
+	return join(spillDir(sessionId), `${sequence}-${toolName.replace(/[^a-zA-Z0-9_-]/g, "_")}.txt`);
+}
+
+export function saveOutput(path: string, contents: string): void {
+	mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+	writeFileSync(path, contents, { mode: 0o600, flag: "wx" });
+}
+
+/** Whether a path is a saved output, of this session or of the one it resumes. */
+export function isSavedOutput(path: unknown): boolean {
+	return typeof path === "string" && /(?:^|[/\\])juna-\d+-[0-9a-f]{8}[/\\]\d+-[\w-]*\.txt$/.test(path);
+}
+
+/**
+ * Renumber the chunks of a spilled body to match its saved file. The head has
+ * the same numbers; everything below the notice sits further down in the file.
+ */
+export function numberAsSaved(chunks: Chunk[], body: string, full: string, path: string): Chunk[] {
+	const bodyLines = body.split("\n");
+	const notice = bodyLines.findIndex((line) => line.startsWith("[juna spilled ") && line.includes(path)) + 1;
+	const shift = full.split("\n").length - bodyLines.length;
+	return chunks.map((chunk) => (chunk.startLine > notice ? { ...chunk, startLine: chunk.startLine + shift, endLine: chunk.endLine + shift } : chunk));
 }
 
 /**
@@ -63,14 +93,11 @@ export function spill(
 	sessionId: string,
 	sequence: number,
 	options: SpillOptions,
-	write: (path: string, contents: string) => void = (path, contents) => {
-		mkdirSync(spillDir(sessionId), { recursive: true, mode: 0o700 });
-		writeFileSync(path, contents, { mode: 0o600, flag: "wx" });
-	},
+	write: (path: string, contents: string) => void = saveOutput,
 ): SpillResult {
 	if (text.length <= options.threshold) return { text, path: undefined, droppedChars: 0 };
 
-	const path = join(spillDir(sessionId), `${sequence}-${toolName.replace(/[^a-zA-Z0-9_-]/g, "_")}.txt`);
+	const path = outputPath(sessionId, sequence, toolName);
 	let saved: string | undefined;
 	try {
 		write(path, text);

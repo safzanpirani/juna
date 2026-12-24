@@ -1,5 +1,6 @@
 /** Web retrieval favors enough evidence in the first response. */
 
+import { randomUUID } from "node:crypto";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
@@ -15,6 +16,7 @@ import {
 	renderResults,
 	search,
 } from "./exa.ts";
+import { outputPath, saveOutput } from "./spill.ts";
 
 /** Keep code fences even when they cross chunk boundaries or are unclosed. */
 export function preserveCode(chunks: Chunk[], kept: boolean[]): boolean[] {
@@ -47,11 +49,13 @@ export default function (pi: Pick<ExtensionAPI, "registerTool"> & Partial<Pick<E
 	const jev = loadConfig();
 	const exa = loadExaConfig();
 	const settings = loadSettings();
+	const sessionId = `${process.pid}-${randomUUID().slice(0, 8)}`;
+	let saves = 0;
 
 	// The user's request is the fallback highlights query when the model gives no question.
 	let task = "";
 	pi.on?.("before_agent_start", (event) => {
-		task = event.prompt.trim();
+		if (event.messageType === "user") task = event.prompt.trim();
 	});
 
 	pi.registerTool({
@@ -141,8 +145,15 @@ export default function (pi: Pick<ExtensionAPI, "registerTool"> & Partial<Pick<E
 
 			const kept = decide(chunks, answers, conservative);
 			if (!kept.some(Boolean)) return reply(header + page.text);
-			const result = assemble(chunks, preserveCode(chunks, kept));
-			if (result.keptChunks === 0 || result.droppedChunks === 0) return reply(header + page.text);
+			const savedPath = outputPath(sessionId, ++saves, "web_fetch");
+			const result = assemble(chunks, preserveCode(chunks, kept), savedPath);
+			if (result.keptChunks === 0 || result.droppedChunks === 0 || result.text.length >= page.text.length) return reply(header + page.text);
+			try {
+				saveOutput(savedPath, page.text);
+			} catch {
+				ctx.ui.setStatus("juna", "fetch unpruned: could not save the full page");
+				return reply(header + page.text);
+			}
 			return reply(header + result.text);
 		},
 	});

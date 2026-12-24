@@ -8,15 +8,15 @@ describe("render", () => {
 	beforeEach(() => resetSaved());
 
 	test("reports the real context size, not just the uncached part", () => {
-		expect(render({ fresh: 200, cached: 1920 })).toBe("ctx 2.1k = 200 new + 1.9k cached (91%)");
+		expect(render({ fresh: 200, cached: 1920 })).toBe("2.1k context, 91% cached");
 	});
 
 	test("a first turn has nothing cached", () => {
-		expect(render({ fresh: 2005, cached: 0 })).toBe("ctx 2.0k = 2.0k new + 0 cached (0%)");
+		expect(render({ fresh: 2005, cached: 0 })).toBe("2.0k context, 0% cached");
 	});
 
 	test("rounds hard at ten thousand, where a decimal stops helping", () => {
-		expect(render({ fresh: 1000, cached: 25_000 })).toBe("ctx 26k = 1.0k new + 25k cached (96%)");
+		expect(render({ fresh: 1000, cached: 25_000 })).toBe("26k context, 96% cached");
 	});
 
 	test("says nothing when there is nothing to say", () => {
@@ -25,7 +25,7 @@ describe("render", () => {
 
 	test("appends what juna has saved, once there is any", () => {
 		addSaved(8000);
-		expect(render({ fresh: 200, cached: 1920 })).toContain("juna −2.0k tok");
+		expect(render({ fresh: 200, cached: 1920 })).toContain("juna saved 2.0k");
 	});
 });
 
@@ -51,11 +51,11 @@ describe("savings", () => {
 
 describe("renderTps", () => {
 	test("reports tokens per second", () => {
-		expect(renderTps(500, 5000)).toBe("100 tok/s");
+		expect(renderTps(500, 5000)).toBe("writing 100 tok/s");
 	});
 
 	test("rounds to a whole number", () => {
-		expect(renderTps(100, 3000)).toBe("33 tok/s");
+		expect(renderTps(100, 3000)).toBe("writing 33 tok/s");
 	});
 
 	test("says nothing for a burst too short to time", () => {

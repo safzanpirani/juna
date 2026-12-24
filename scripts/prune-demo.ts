@@ -6,11 +6,13 @@
  *   bun scripts/prune-demo.ts --task "..." --file some-output.txt
  */
 
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import { assemble, splitBounded } from "../extensions/chunk.ts";
 import { buildRequest, decide, loadSettings, questionId, shard } from "../extensions/jev-prune.ts";
 import { askJev, loadConfig } from "../extensions/jev.ts";
+import { outputPath, saveOutput } from "../extensions/spill.ts";
 
 function flag(name: string): string | undefined {
 	const index = process.argv.indexOf(`--${name}`);
@@ -47,7 +49,16 @@ try {
 }
 
 const kept = decide(chunks, answers, settings);
-const result = assemble(chunks, kept);
+const savedPath = file ?? outputPath(`${process.pid}-${randomUUID().slice(0, 8)}`, 1, cmd ? "bash" : "stdin");
+if (!file && kept.includes(true) && kept.includes(false)) {
+	try {
+		saveOutput(savedPath, output);
+	} catch {
+		console.error("Could not save the full output; keeping it unpruned.");
+		kept.fill(true);
+	}
+}
+const result = assemble(chunks, kept, savedPath);
 
 for (const chunk of chunks) {
 	const answer = answers[questionId(chunk.index)];

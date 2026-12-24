@@ -518,7 +518,8 @@ export default function (pi: ExtensionAPI) {
 	const desktop = new Desktop(new Driver(process.env, 30_000, setup), loadConfig(), askJev, setup.length > 0);
 
 	pi.on("before_agent_start", (event) => {
-		desktop.task = (event.prompt ?? "").trim();
+		// Runs started by an extension message carry no prompt; they continue the user's task.
+		if (event.messageType === "user") desktop.task = event.prompt.trim();
 		if (!pi.getActiveTools().includes("ui_look")) return;
 		return { systemPrompt: event.systemPrompt.includes("<juna_cua>") ? event.systemPrompt : event.systemPrompt + "\n" + PROMPT };
 	});

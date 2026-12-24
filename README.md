@@ -191,13 +191,13 @@ juna runs on macOS and Linux. The launcher is a bash script, so on Windows use W
 ```bash
 bun --version      # needs 1.4 or newer: https://bun.sh
 node --version     # needs 22.6 or newer (Pi runs on Node)
-pi --version       # needs 0.86.1 or newer
+pi --version       # needs 1.11.0 or newer
 git --version
 ```
 
 If `bun` is missing, install it with `curl -fsSL https://bun.sh/install | bash` and open a new shell.
 
-If `pi` is missing or older than 0.86.1, install it with npm:
+If `pi` is missing or older than 1.11.0, install it with npm:
 
 ```bash
 npm install -g @earendil-works/pi-coding-agent@latest
@@ -432,13 +432,15 @@ Above 50 KB, juna writes the full output to a file. The context gets the head, t
 1. `before_agent_start` records the user's prompt as the task.
 2. `tool_result` splits the output on line boundaries into at most 40 chunks.
 3. One Jev call scores every chunk in parallel on a three-level scale: irrelevant, background, load-bearing. The task goes in the shared `state` and each chunk goes in its own question, so a long output never crowds the task out.
-4. Chunks below the score floor become `[juna pruned lines 12-98 as irrelevant to the task. Re-run the tool to see them.]`. Adjacent drops merge into one marker.
+4. juna saves the full output to a file, and chunks below the score floor become `[juna pruned lines 12-98 as irrelevant to the task. They are at the same line numbers in <file>.]`. Adjacent drops merge into one marker, and later markers say `Same file` instead of repeating the path. Reading that file back is never pruned.
 
 The score floor starts at `minScore` and climbs towards `maxScore` as the window fills, so a long session prunes harder than a fresh one. A higher floor only affects results not yet sent, so it never touches the cached prefix.
 
 Large outputs are sharded across parallel Jev requests, never truncated. Any failed shard keeps the original output. Above `hardMaxChunks`, juna cuts coarser chunks instead of asking thousands of questions.
 
-Pruning fails open. The original output is kept when a Jev call errors or times out, or when every chunk would be dropped. Unanswered, invalid and low-confidence chunks are kept.
+Pruning fails open. The original output is kept when a Jev call errors or times out, when every chunk would be dropped, or when the full output cannot be saved. Unanswered, invalid and low-confidence chunks are kept.
+
+The saved file holds what Jev scored, so bash output is saved after the free reducers ran. `web_fetch` saves the page text the same way. Files go to `juna-*` folders in the system temp directory, readable only by you, and juna leaves deleting them to the system.
 
 #### Test verdicts
 
@@ -530,10 +532,10 @@ The numbers come from the last provider payload. The overlay estimates four char
 `jev-meter` shows per-request numbers and the distance to compaction:
 
 ```
-████████╎░░░░░░░  38% of 262k     ctx 2.5k = 190 new + 2.3k cached (92%)  juna −24k tok
+████████╎░░░░░░░  38% of 262k     2.5k context, 92% cached  juna saved 24k
 ```
 
-The `╎` marks where auto-compaction fires. `juna −24k tok` is the running total the pipeline has removed this session. `jev-trim` reports its own saving the same way: `prompt ~-24k tok (skills 23k, docs 316, rules 178)`. A `~` marks an estimate.
+The `╎` marks where auto-compaction fires. `juna saved 24k` is the running total of tokens the pipeline has removed this session. `jev-trim` reports the system-prompt sections it left out once per session: `prompt −24k (skills, docs, rules)`. Both are estimates at four characters per token. While a reply streams, `writing 96 tok/s` shows its speed.
 
 Cache hit rate misleads once the prefix is small. It is `cached / (cached + fresh)`, and the fresh part of each turn (your message, the reply, reasoning) stays roughly constant. A 26k prefix shows 99% hits. The same conversation on a 1.9k prefix shows 90% while costing strictly less. Compare cost per turn instead.
 
@@ -629,6 +631,19 @@ Each server sets how its tools reach the model with `exposure`. `codemode` is th
 
 MCP results the model sees go through juna's tool-output pipeline like any other tool result.
 
+## jomp: juna's savings in oh-my-pi
+
+`bin/jomp` runs [oh-my-pi](https://github.com/can1357/oh-my-pi) (`omp`) with your normal omp profile plus two extensions:
+
+- `omp/jomp-skills.ts` takes omp's skill list out of the system prompt and adds `skill_search`, which rates every skill against the task with Jev and returns the full SKILL.md of the ones that apply. A skill the model already knows still loads with omp's `read skill://<name>`. It needs the sibling `pi-jev-skill-picker` checkout.
+- `extensions/jev-prune.ts`, the same pruner juna uses, limited to `bash` results by `JUNA_PRUNE_TOOLS=bash`. omp's `read` and `grep` results are left alone because their line anchors drive omp's `edit`.
+
+The launcher takes the TypeSafe key omp already stores (`omp token typesafe`) and the Claude token from `~/.config/claude/oauth-token` (`JOMP_TOKEN_FILE` overrides it). Every argument after `jomp` goes to `omp`. Link it onto your PATH with `ln -s "$PWD/bin/jomp" ~/.local/bin/jomp`.
+
+Measured on 2026-10-21 with omp 18.12.5 and 166 skills, from a directory with no project files. The skill list was about 4,000 of the system prompt's 11,900 tokens, and jomp sent 7,900. Task subagents get the same trimmed prompt. omp's own bash output minimizer already shortens listings such as `ls -la`. Jev pruning covers what it leaves. A 600-line log with one error went from 48,000 characters to 1,458, keeping the error and the lines around it.
+
+What omp already does is not ported: it has its own async bash, code execution (`eval`), web search, and tool discovery, and it shows rarely used tools as one-line entries rather than full schemas.
+
 ## Privacy
 
 juna runs locally, but two features send data to outside services when their keys are set.
@@ -650,6 +665,7 @@ Keys come from the environment or `~/.pi/juna/juna.json` (`apiKey`, `exaApiKey`)
 | `JUNA_DIR` | `~/.pi/juna` | The profile directory |
 | `PI_MAIN_AGENT_DIR` | `~/.pi/agent` | The profile juna borrows credentials from |
 | `JUNA_SKILL_PICKER` | sibling repo | Path to the skill picker's `extensions/skill-jev.ts` |
+| `JUNA_PROMPT_PROGRESS` | sibling repo | Path to an optional prefill meter's `extensions/index.ts`, loaded on every launch when the file exists. The default is `../pi-prompt-progress` next to juna |
 | `JUNA_BIN_DIR` | `~/.local/bin` | Where `scripts/install.sh` links `juna` |
 | `JUNA_PRUNE_MIN_CHARS` | `3000` | Below this, output passes through untouched |
 | `JUNA_FOLD_UNTIL` | `50` | Unfold bodies until this many lines are visible |
@@ -770,7 +786,7 @@ Each run gets a fresh copy of the fixture, a fresh profile, its own session dire
 | `extensions/chunk.ts` | Pure splitting and reassembly |
 | `extensions/dedup.ts` | Output fingerprints, so repeats collapse to a pointer |
 | `extensions/fold.ts`, `structure.ts` | Fold planning and ast-grep parsing |
-| `extensions/spill.ts` | The per-result ceiling |
+| `extensions/spill.ts` | The per-result ceiling and the saved copies of cut output |
 | `extensions/useless.ts` | One-line stand-ins for results that found nothing |
 | `extensions/verify.ts` | Test-runner detection and the verdict line |
 | `extensions/jev-trim.ts`, `trim.ts` | System-prompt section removal |

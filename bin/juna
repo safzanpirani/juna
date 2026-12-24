@@ -87,4 +87,9 @@ ext=()
 [ "$async" = "1" ] && ext+=(-e "$here/extensions/async-bash.ts")
 [ "$cua" = "1" ] && ext+=(-e "$here/extensions/cua/index.ts")
 [ "$jg" = "1" ] && ext+=(-e "$here/extensions/jevgrep.ts")
+# The prefill meter lives in its own repo, like the skill picker. Load it when it is
+# there. It only adds a request flag for opted-in local servers, so the prompt and
+# the provider cache are untouched.
+progress="${JUNA_PROMPT_PROGRESS:-$here/../pi-prompt-progress/extensions/index.ts}"
+[ -f "$progress" ] && ext+=(-e "$progress")
 exec pi ${ext[@]+"${ext[@]}"} ${args[@]+"${args[@]}"}

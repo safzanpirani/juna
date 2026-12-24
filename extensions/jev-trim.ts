@@ -37,13 +37,10 @@ export default function (pi: ExtensionAPI) {
 
 		if (!reported) {
 			reported = true;
-			// Bytes would read as tokens beside the other counters, so report the
-			// estimate in the same currency and say that it is one.
+			// One estimate in tokens, beside the other counters; the sections say what was left out.
 			const total = estimateTokensFromBytes(result.removed.reduce((sum, entry) => sum + entry.bytes, 0));
-			const detail = result.removed
-				.map((entry) => `${entry.tag} ${thousands(estimateTokensFromBytes(entry.bytes))}`)
-				.join(", ");
-			ctx.ui.setStatus("juna-trim", `prompt ~-${thousands(total)} tok (${detail})`);
+			const sections = result.removed.map((entry) => entry.tag).join(", ");
+			ctx.ui.setStatus("juna-trim", `prompt −${thousands(total)} (${sections})`);
 		}
 
 		return { systemPrompt: result.prompt };

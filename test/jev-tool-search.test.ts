@@ -26,11 +26,11 @@ function harness(scores: Record<string, number>, loaded = ["create_label"]) {
 		for (const [id, q] of Object.entries(questions)) answers[id] = { score: scores[q.instructions.tool_name] ?? 0, confidence: 0.9 };
 		return { answers };
 	});
-	handlers.get("before_agent_start")!({ prompt: "Open an issue for the outage and comment on it" });
+	handlers.get("before_agent_start")!({ messageType: "user", prompt: "Open an issue for the outage and comment on it" });
 	const ctx = { signal: undefined, ui: { setStatus() {} } };
 	const run = (event: Record<string, unknown> = {}) =>
 		handlers.get("tool_result")!({ toolName: "tool_search", toolCallId: "1", input: { query: "tracker create_issue", limit: 1 }, content: [{ type: "text", text: "Loaded 1 tool." }], isError: false, details: { loaded }, ...event }, ctx);
-	return { run, asked, active: () => active };
+	return { run, asked, active: () => active, start: (event: Record<string, unknown>) => handlers.get("before_agent_start")!(event) };
 }
 
 test("Jev's needed tools replace the BM25 picks, even past the model's limit", async () => {
@@ -46,6 +46,13 @@ test("only searchable tools that were not already declared are scored", async ()
 	await h.run();
 	const names = Object.values(h.asked[0]!.questions as Record<string, { instructions: { tool_name: string } }>).map((q) => q.instructions.tool_name);
 	expect(names).toEqual(["create_label", "create_issue", "add_comment", "send_mail"]);
+	expect(h.asked[0]!.state).toEqual({ query: "tracker create_issue", task: "Open an issue for the outage and comment on it" });
+});
+
+test("a run started by an extension message keeps the user's task", async () => {
+	const h = harness({});
+	h.start({ messageType: "custom", message: { role: "custom", customType: "async-bash", content: "done" } });
+	await h.run();
 	expect(h.asked[0]!.state).toEqual({ query: "tracker create_issue", task: "Open an issue for the outage and comment on it" });
 });
 

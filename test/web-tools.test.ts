@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync, rmSync } from "node:fs";
+import { dirname } from "node:path";
 import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import extension from "../extensions/jev-search.ts";
 
@@ -48,6 +50,10 @@ describe("web_fetch full=true", () => {
 		const {page,text,calls} = await exercise("complete criteria formats and limits","mixed");
 		expect(text).toContain(page.split("\n")[0]!);
 		expect(text.length).toBeLessThan(page.length);
+		const [, from, to, path] = /juna pruned lines (\d+)-(\d+) .* line numbers in (\S+\.txt)\./.exec(text)!;
+		expect(readFileSync(path!, "utf8")).toBe(page);
+		expect(text).not.toContain(page.split("\n").slice(Number(from) - 1, Number(to)).join("\n"));
+		rmSync(dirname(path!), {recursive: true});
 		expect(calls.filter(x => x.includes("exa.invalid"))).toHaveLength(1);
 	});
 });
@@ -64,9 +70,9 @@ async function highlights(params: Record<string, unknown>, reply: {highlights?: 
 			return Response.json({results: [{title: "T", url: "https://doc.invalid", ...(body.highlights ? {highlights: reply.highlights ?? []} : {text: reply.text ?? "whole page"})}]});
 		}) as typeof fetch;
 		const registered: ToolDefinition[] = [];
-		const handlers = new Map<string, (event: {prompt: string}) => void>();
-		extension({registerTool: (tool: ToolDefinition) => registered.push(tool), on: (name: string, handler: (event: {prompt: string}) => void) => handlers.set(name, handler)} as unknown as ExtensionAPI);
-		if (task) handlers.get("before_agent_start")!({prompt: task});
+		const handlers = new Map<string, (event: {messageType: "user"; prompt: string}) => void>();
+		extension({registerTool: (tool: ToolDefinition) => registered.push(tool), on: (name: string, handler: (event: {messageType: "user"; prompt: string}) => void) => handlers.set(name, handler)} as unknown as ExtensionAPI);
+		if (task) handlers.get("before_agent_start")!({ messageType: "user", prompt: task });
 		const tool = registered.find(t => t.name === "web_fetch")!;
 		const ctx = {ui: {setStatus() {}}} as unknown as Parameters<typeof tool.execute>[4];
 		const result = await tool.execute("test", {url: "https://doc.invalid", ...params}, undefined, undefined, ctx);

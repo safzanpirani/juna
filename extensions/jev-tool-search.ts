@@ -86,7 +86,7 @@ export default function (pi: Tools, ask?: Ask) {
 	const jev: Ask = ask ?? ((body, signal) => askJev(body, config, signal));
 	let task = "";
 	pi.on("before_agent_start", (event) => {
-		task = event.prompt.trim();
+		if (event.messageType === "user") task = event.prompt.trim();
 	});
 
 	pi.on("tool_result", async (event: ToolResultEvent, ctx): Promise<ToolResultEventResult | undefined> => {

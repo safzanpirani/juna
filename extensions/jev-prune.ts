@@ -30,7 +30,7 @@ import { OutputMemory, repeatMarker } from "./dedup.ts";
 import { reduceBashOutput } from "./reduce.ts";
 import { addSaved } from "./savings.ts";
 import { failureHead, isRunner, verdictLine, verifyQuestions } from "./verify.ts";
-import { spill, type SpillOptions } from "./spill.ts";
+import { isSavedOutput, numberAsSaved, outputPath, saveOutput, spill, type SpillOptions } from "./spill.ts";
 import { summarize, type SummaryOptions } from "./structure.ts";
 import { uselessNotice } from "./useless.ts";
 import { askJev, JevError, loadConfig, shorten, type JevConfig, type ScoreAnswer } from "./jev.ts";
@@ -259,13 +259,24 @@ export function shard<T>(items: T[], size: number): T[][] {
 	return shards;
 }
 
+/**
+ * `JUNA_PRUNE_TOOLS` limits pruning to the named tools (comma-separated). Unset
+ * means every tool not in NEVER_PRUNE. jomp sets it to `bash`, because omp's
+ * `read` and `grep` results carry line anchors its `edit` tool depends on.
+ */
+export function pruneTools(env: NodeJS.ProcessEnv = process.env): Set<string> | undefined {
+	const names = (env.JUNA_PRUNE_TOOLS ?? "").split(",").map((name) => name.trim()).filter(Boolean);
+	return names.length ? new Set(names) : undefined;
+}
+
 export default function (pi: ExtensionAPI) {
 	const config = loadConfig();
 	const settings = loadSettings();
 	const memory = new OutputMemory();
+	const onlyTools = pruneTools();
 	/** The head of the last failure per command, so a repeat is recognisable. */
 	const failures = new Map<string, string>();
-	const sessionId = `${process.pid}-${randomUUID()}`;
+	const sessionId = `${process.pid}-${randomUUID().slice(0, 8)}`;
 	let spills = 0;
 	let task = "";
 
@@ -281,8 +292,11 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	pi.on("before_agent_start", (event) => {
-		// The live task is the state Jev judges every excerpt against.
-		task = event.prompt.trim();
+		// The live task is the state Jev judges every excerpt against. Runs started by an
+		// extension message carry no prompt; they continue the user's task. omp sends no
+		// messageType, so a run with a prompt there counts as the user's.
+		const prompt = "prompt" in event && typeof event.prompt === "string" ? event.prompt.trim() : "";
+		if (prompt && (event.messageType ?? "user") === "user") task = prompt;
 	});
 
 	const prune: ExtensionHandler<ToolResultEvent, ToolResultEventResult> = async (event, ctx) => {
@@ -297,12 +311,13 @@ export default function (pi: ExtensionAPI) {
 
 	const pipeline = async (event: ToolResultEvent, ctx: ExtensionContext, state: ReduceState): Promise<ToolResultEventResult | undefined> => {
 		if (NEVER_PRUNE.has(event.toolName)) return;
+		if (onlyTools && !onlyTools.has(event.toolName)) return;
 		// A codemode script needs the real bytes; only its own output reaches the model.
 		if (event.parentToolCallId) return;
 		if (event.isError && !prunableError(event.toolName)) return;
 
 		// Explicit recovery reads must return the requested bytes unchanged.
-		if (event.toolName === "read" && (event.input.offset !== undefined || event.input.limit !== undefined)) return;
+		if (event.toolName === "read" && (event.input.offset !== undefined || event.input.limit !== undefined || isSavedOutput(readPath(event.toolName, event.input)))) return;
 
 		// Text parts only. Images are passed through untouched.
 		const textParts = event.content.filter((part): part is TextContent => part.type === "text");
@@ -364,7 +379,8 @@ export default function (pi: ExtensionAPI) {
 		}
 
 		// 4. Whatever is left is capped, so one result can never eat the window.
-		const spilled = spill(original, event.toolName, sessionId, ++spills, settings);
+		const sequence = ++spills;
+		const spilled = spill(original, event.toolName, sessionId, sequence, settings);
 		if (spilled.failed) return;
 		const body = spilled.text;
 		if (spilled.droppedChars > 0) {
@@ -432,7 +448,9 @@ export default function (pi: ExtensionAPI) {
 		// A fuller window prunes harder. This only ever affects the result being
 		// built now, never one already sent.
 		const floor = floorFor(ctx.getContextUsage()?.percent, settings);
-		const result = assemble(chunks, decide(chunks, answers, settings, floor));
+		const kept = decide(chunks, answers, settings, floor);
+		const savedPath = spilled.path ?? outputPath(sessionId, sequence, event.toolName);
+		const result = assemble(spilled.path ? numberAsSaved(chunks, body, original, spilled.path) : chunks, kept, savedPath);
 		if (result.keptChunks === 0) return;
 		if (result.droppedChunks === 0 || result.text.length >= body.length) {
 			if (spilled.droppedChars > 0) {
@@ -440,6 +458,15 @@ export default function (pi: ExtensionAPI) {
 				return replace(body);
 			}
 			return;
+		}
+		// Without a copy to recover from, nothing may be cut.
+		if (!spilled.path) {
+			try {
+				saveOutput(savedPath, body);
+			} catch {
+				ctx.ui.setStatus("juna", "prune off: could not save the full output");
+				return;
+			}
 		}
 
 		// The verdict goes above the excerpt, because a pruned failure is exactly
@@ -456,10 +483,7 @@ export default function (pi: ExtensionAPI) {
 		const finalText = verdict ? `${verdict}\n${result.text}` : result.text;
 
 		addSaved(original.length - finalText.length);
-		ctx.ui.setStatus(
-			"juna",
-			`pruned ${result.droppedLines} lines`,
-		);
+		ctx.ui.setStatus("juna", `cut ${result.droppedLines} lines of output`);
 		return replace(finalText);
 	};
 	pi.on("tool_result", prune);

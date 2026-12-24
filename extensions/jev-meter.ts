@@ -26,10 +26,8 @@ export function render(meter: Meter): string {
 	const total = meter.fresh + meter.cached;
 	if (total === 0) return "";
 	const saved = totalSaved();
-	const parts = [
-		`ctx ${thousands(total)} = ${thousands(meter.fresh)} new + ${thousands(meter.cached)} cached (${hitRate(meter.fresh, meter.cached)}%)`,
-	];
-	if (saved > 0) parts.push(`juna −${thousands(saved / 4)} tok`);
+	const parts = [`${thousands(total)} context, ${hitRate(meter.fresh, meter.cached)}% cached`];
+	if (saved > 0) parts.push(`juna saved ${thousands(saved / 4)}`);
 	return parts.join("  ");
 }
 
@@ -46,7 +44,7 @@ const PAINT_EVERY_MS = 250;
  */
 export function renderTps(tokens: number, elapsedMs: number): string {
 	if (!(tokens > 0) || elapsedMs < MIN_ELAPSED_MS) return "";
-	return `${Math.round((tokens * 1000) / elapsedMs)} tok/s`;
+	return `writing ${Math.round((tokens * 1000) / elapsedMs)} tok/s`;
 }
 
 export default function (pi: ExtensionAPI) {

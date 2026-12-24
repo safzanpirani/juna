@@ -84,7 +84,7 @@ test("literal sentinels and replacement metacharacters survive spill", () => {
 
 test("tail boundary, zero tail, and actual removed length", () => {
 	const result = truncateMiddle("aa\nbb\ncc\ndd\nee", { threshold: 1, headChars: 4, tailChars: 5 }, "NOTICE");
-	expect(result.text).toBe("aa\n\nNOTICE\ndd\nee");
+	expect(result.text).toBe("aa\nNOTICE\ndd\nee");
 	expect(result.droppedChars).toBe(6);
 	expect(truncateMiddle("abcdef", { threshold: 1, headChars: 2, tailChars: 0 }, "N").text).toBe("ab\nN\n");
 });

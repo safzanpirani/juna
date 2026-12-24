@@ -28,21 +28,27 @@ describe("assemble", () => {
 	const chunks = splitChunks(lines(40), { maxChunks: 4, minLines: 10, maxChars: 4000 });
 
 	test("keeping everything returns the original text", () => {
-		const result = assemble(chunks, [true, true, true, true]);
+		const result = assemble(chunks, [true, true, true, true], "/saved.txt");
 		expect(result.text).toBe(lines(40));
 		expect(result.droppedChunks).toBe(0);
 	});
 
 	test("collapses adjacent drops into one marker", () => {
-		const result = assemble(chunks, [true, false, false, true]);
+		const result = assemble(chunks, [true, false, false, true], "/saved.txt");
 		expect(result.text.match(/juna pruned/g)).toHaveLength(1);
 		expect(result.text).toContain("lines 11-30");
 		expect(result.droppedLines).toBe(20);
 		expect(result.keptLines).toBe(20);
 	});
 
+	test("separate drops name the saved file once", () => {
+		const result = assemble(chunks, [false, true, false, true], "/saved.txt");
+		expect(result.text.match(/juna pruned/g)).toHaveLength(2);
+		expect(result.text.match(/\/saved\.txt/g)).toHaveLength(1);
+	});
+
 	test("an undecided chunk is kept", () => {
-		const result = assemble(chunks, []);
+		const result = assemble(chunks, [], "/saved.txt");
 		expect(result.text).toBe(lines(40));
 	});
 });
@@ -97,7 +103,7 @@ test("adversarial long-line distribution cannot exceed the hard cap", () => {
 	const chunks = splitBounded(text, { maxChunks: 40, minLines: 1, maxChars: 100, hardMax: 40 });
 	expect(chunks.length).toBeLessThanOrEqual(40);
 	expect(chunks.map((c) => c.text).join("\n")).toBe(text);
-	expect(assemble(chunks, [false, true]).text).toContain(chunks.at(-1)!.text);
+	expect(assemble(chunks, [false, true], "/saved.txt").text).toContain(chunks.at(-1)!.text);
 });
 
 test("zero excerpt budget never copies the entire input as a tail", () => {

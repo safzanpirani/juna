@@ -68,8 +68,10 @@ export interface AssembleResult {
 /**
  * Rebuild the output from the chunks marked kept. Adjacent drops collapse into
  * one marker so a mostly-irrelevant output does not become a wall of markers.
+ * The first marker names the file holding the uncut output; the rest refer to
+ * it, so the path is paid for once.
  */
-export function assemble(chunks: Chunk[], kept: readonly boolean[]): AssembleResult {
+export function assemble(chunks: Chunk[], kept: readonly boolean[], savedPath: string): AssembleResult {
 	const parts: string[] = [];
 	let keptChunks = 0;
 	let droppedChunks = 0;
@@ -77,13 +79,13 @@ export function assemble(chunks: Chunk[], kept: readonly boolean[]): AssembleRes
 	let droppedLines = 0;
 	let runStart: number | undefined;
 	let runEnd = 0;
-	let runLines = 0;
+	let source = `They are at the same line numbers in ${savedPath}`;
 
 	function flushRun() {
 		if (runStart === undefined) return;
-		parts.push(`[juna pruned lines ${runStart}-${runEnd} as irrelevant to the task. Re-run the tool to see them.]`);
+		parts.push(`[juna pruned lines ${runStart}-${runEnd} as irrelevant to the task. ${source}.]`);
 		runStart = undefined;
-		runLines = 0;
+		source = "Same file";
 	}
 
 	for (const chunk of chunks) {
@@ -99,7 +101,6 @@ export function assemble(chunks: Chunk[], kept: readonly boolean[]): AssembleRes
 		droppedLines += lineCount;
 		if (runStart === undefined) runStart = chunk.startLine;
 		runEnd = chunk.endLine;
-		runLines += lineCount;
 	}
 	flushRun();
 

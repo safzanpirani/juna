@@ -100,7 +100,7 @@ describe("hook", () => {
 		globalThis.fetch = (async () => { throw new Error("must not call"); }) as unknown as typeof fetch;
 		try {
 			const h = harness();
-			h.get("before_agent_start")!({ prompt: "task" });
+			h.get("before_agent_start")!({ messageType: "user", prompt: "task" });
 			const result = await h.get("tool_result")!({ toolName: "bash", input: { command: "ls" }, content: [{ type: "text", text: "\x1b[34mdir\x1b[0m file" }], isError: false }, ctx);
 			expect(result.content[0].text).toBe("dir file");
 			expect(await h.get("tool_result")!({ toolName: "read", input: { path: "a" }, content: [{ type: "text", text: "\x1b[34mx\x1b[0m" }], isError: false }, ctx)).toBeUndefined();

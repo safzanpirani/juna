@@ -9,7 +9,15 @@
     "noUnusedParameters": true,
     "skipLibCheck": true,
     "noEmit": true,
-    "types": ["node", "bun"]
+    "types": [
+      "node",
+      "bun"
+    ]
   },
-  "include": ["bench/**/*.ts", "extensions/**/*.ts", "test/**/*.ts", "scripts/**/*.ts"]
+  "include": [
+    "bench/**/*.ts",
+    "extensions/**/*.ts",
+    "test/**/*.ts",
+    "scripts/**/*.ts"
+  ]
 }

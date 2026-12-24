@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# jomp: oh-my-pi (omp) with juna's context savings. It runs your normal omp
+# profile and adds two extensions:
+#   - omp/jomp-skills.ts: drops omp's skill list from the prompt; `skill_search` finds skills with Jev
+#   - extensions/jev-prune.ts: juna's bash output reducers and Jev pruning, bash only
+# omp's `read` and `grep` results stay untouched: their line anchors drive omp's `edit`.
+set -euo pipefail
+
+src="${BASH_SOURCE[0]}"
+while [ -L "$src" ]; do
+	dir="$(cd -P "$(dirname "$src")" && pwd)"
+	src="$(readlink "$src")"
+	[[ $src != /* ]] && src="$dir/$src"
+done
+here="$(cd -P "$(dirname "$src")/.." && pwd)"
+
+# The TypeSafe key omp already stores, unless one is set. It goes through the
+# environment, never argv.
+if [ -z "${TYPESAFE_API_KEY:-}" ]; then
+	TYPESAFE_API_KEY="$(omp token typesafe 2>/dev/null || true)"
+	export TYPESAFE_API_KEY
+fi
+
+# The same Claude token the interactive `omp` wrapper passes (JOMP_TOKEN_FILE overrides).
+token_file="${JOMP_TOKEN_FILE:-$HOME/.config/claude/oauth-token}"
+if [ -z "${ANTHROPIC_OAUTH_TOKEN:-}" ] && [ -r "$token_file" ]; then
+	ANTHROPIC_OAUTH_TOKEN="$(cat "$token_file")"
+	export ANTHROPIC_OAUTH_TOKEN
+fi
+
+export JUNA_PRUNE_TOOLS="${JUNA_PRUNE_TOOLS:-bash}"
+
+exec omp -e "$here/omp/jomp-skills.ts" -e "$here/extensions/jev-prune.ts" "$@"
